@@ -1,0 +1,57 @@
+pip install google-auth google-auth-oauthlib google-auth-httplib2 google-api-python-client
+from google.colab import drive
+from google.colab import auth
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaIoBaseUpload
+import io
+
+# Mount Google Drive
+drive.mount('/content/drive')
+
+# Authenticate using Colab's built-in authentication
+def authenticate_drive():
+    auth.authenticate_user()
+    return build('drive', 'v3')
+
+# Recursive function to copy files and folders
+def copy_files_and_folders(service, source_folder_id, dest_folder_id):
+    results = service.files().list(
+        q=f"'{source_folder_id}' in parents and trashed=false",
+        fields="files(id, name, mimeType)"
+    ).execute()
+    files = results.get('files', [])
+
+    for file in files:
+        if file['mimeType'] == 'application/vnd.google-apps.folder':
+            # Create a folder in the destination and recurse
+            folder_metadata = {
+                'name': file['name'],
+                'mimeType': 'application/vnd.google-apps.folder',
+                'parents': [dest_folder_id]
+            }
+            new_folder = service.files().create(body=folder_metadata, fields='id').execute()
+            print(f"Created folder: {file['name']} in destination.")
+            copy_files_and_folders(service, file['id'], new_folder['id'])
+        else:
+            # Copy the file
+            print(f"Copying file: {file['name']}")
+            request = service.files().get_media(fileId=file['id'])
+            file_data = io.BytesIO(request.execute())
+
+            media = MediaIoBaseUpload(file_data, mimetype=file['mimeType'], resumable=True)
+            file_metadata = {
+                'name': file['name'],
+                'parents': [dest_folder_id]
+            }
+            service.files().create(body=file_metadata, media_body=media, fields='id').execute()
+            print(f"Copied file: {file['name']} to the destination folder.")
+
+# Source and destination folder IDs
+source_folder_id = '1sSw......'  # Shared source folder ID
+dest_folder_id = '......kak'  # Destination folder ID
+
+# Authenticate and build the Drive service
+drive_service = authenticate_drive()
+
+# Start copying files and folders
+copy_files_and_folders(drive_service, source_folder_id, dest_folder_id)
